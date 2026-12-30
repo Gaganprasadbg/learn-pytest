@@ -215,14 +215,83 @@ def test_logout():
 <div class="table"><table><thead><tr><th>Language</th><th>Usual runner with Playwright</th></tr></thead><tbody><tr><td>JavaScript / TypeScript</td><td>Playwright Test (made by the Playwright team)</td></tr><tr><td>Python</td><td>pytest</td></tr><tr><td>Java</td><td>JUnit or TestNG</td></tr><tr><td>C# (.NET)</td><td>MSTest, NUnit or xUnit</td></tr></tbody></table></div>
 </section>
 
+<section id="how-playwright" data-title="How Playwright works">
+<h2>9. How Playwright works</h2>
+<div class="doubt"><h3>Do I need to learn Playwright before pytest?</h3><p>No. Many pytest tests never open a browser. It's easier to learn fixtures first, because Playwright's <code>page</code> is a fixture.</p></div>
+<p>Your code gives an instruction, Playwright sends it to a real browser, and the browser sends the result back.</p>
+<div class="table"><table><thead><tr><th>Object</th><th>Think of it as</th></tr></thead><tbody>
+<tr><td><strong>Browser</strong></td><td>The Chrome application</td></tr>
+<tr><td><strong>Context</strong></td><td>A fresh incognito window, with its own cookies and login</td></tr>
+<tr><td><strong>Page</strong></td><td>One tab in that window</td></tr></tbody></table></div>
+<p>Each test normally gets its own context, so one test's login doesn't affect another.</p>
+<p>Playwright also <strong>waits automatically</strong>. Before clicking, it waits until the button is visible and enabled, so you rarely need <code>time.sleep()</code>.</p>
+</section>
+
+<section id="typescript" data-title="TypeScript vs pytest">
+<h2>10. Playwright in TypeScript vs pytest</h2>
+<div class="doubt"><h3>I know Playwright with TypeScript. How is pytest different?</h3><p>In TypeScript, Playwright includes its own test runner. In Python, pytest is the runner and Playwright only controls the browser.</p></div>
+<p>Here is the same test in both:</p>
+<figure><figcaption>TypeScript</figcaption><pre><code>import { test, expect } from '@playwright/test';
+
+test('add todo', async ({ page }) =&gt; {
+  await page.goto('https://demo.playwright.dev/todomvc');
+  const box = page.getByPlaceholder('What needs to be done?');
+  await box.fill('Learn pytest');
+  await box.press('Enter');
+  await expect(page.getByTestId('todo-title')).toHaveText('Learn pytest');
+});</code></pre></figure>
+<figure><figcaption>Python: tests/test_todo.py</figcaption><pre class="py" data-file="test_todo.py" data-expect="1 passed"><code>from playwright.sync_api import expect
+
+def test_add_todo(page):
+    page.goto("https://demo.playwright.dev/todomvc")
+    box = page.get_by_placeholder("What needs to be done?")
+    box.fill("Learn pytest")
+    box.press("Enter")
+    expect(page.get_by_test_id("todo-title")).to_have_text("Learn pytest")</code></pre></figure>
+<div class="table"><table><thead><tr><th>Playwright Test (TypeScript)</th><th>pytest (Python)</th></tr></thead><tbody>
+<tr><td><code>test('name', ...)</code></td><td><code>def test_name():</code></td></tr>
+<tr><td><code>{ page }</code></td><td><code>page</code> as a parameter</td></tr>
+<tr><td><code>test.extend()</code></td><td><code>@pytest.fixture</code></td></tr>
+<tr><td><code>beforeEach</code> / <code>afterEach</code></td><td>Fixture with <code>yield</code></td></tr>
+<tr><td>Worker-scoped fixture</td><td><code>scope="session"</code> (closest match)</td></tr>
+<tr><td><code>expect(value).toBe(5)</code></td><td><code>assert value == 5</code></td></tr>
+<tr><td><code>expect(locator).toHaveText()</code></td><td><code>expect(locator).to_have_text()</code></td></tr>
+<tr><td>Looping over data to create tests</td><td><code>@pytest.mark.parametrize</code></td></tr>
+<tr><td><code>@smoke</code> tag with <code>--grep</code></td><td><code>@pytest.mark.smoke</code> with <code>-m smoke</code></td></tr>
+<tr><td><code>playwright.config.ts</code></td><td><code>pytest.ini</code> and <code>conftest.py</code></td></tr>
+<tr><td>Built-in retries</td><td><code>pytest-rerunfailures</code> plugin</td></tr>
+<tr><td>Built-in parallel workers</td><td><code>pytest-xdist</code> plugin</td></tr>
+<tr><td>Built-in HTML report</td><td><code>pytest-html</code> plugin</td></tr></tbody></table></div>
+<p><strong>The main difference:</strong> Playwright Test has more built in for browser testing. pytest is a general runner, so you add plugins, but it suits unit, API, database and UI tests equally well.</p>
+</section>
+
+<section id="sync-api" data-title="sync_api and underscores">
+<h2>11. <code>sync_api</code> and underscores</h2>
+<div class="doubt"><h3>What does playwright.sync_api mean?</h3><p>In <code>from playwright.sync_api import expect</code>, <code>playwright</code> is the installed package, <code>sync_api</code> is a module (a part of the package) inside it, and <code>expect</code> is the function we take from that module.</p></div>
+<p><strong>API</strong> here means the commands you can use, such as <code>goto</code> and <code>click</code>. It has nothing to do with API testing. <strong>Sync</strong> means each line finishes before the next one starts.</p>
+<div class="table"><table><thead><tr><th>Version</th><th>How you write it</th></tr></thead><tbody>
+<tr><td><code>playwright.sync_api</code></td><td><code>page.goto(url)</code></td></tr>
+<tr><td><code>playwright.async_api</code></td><td><code>await page.goto(url)</code>, inside an <code>async def</code> function</td></tr></tbody></table></div>
+<p>TypeScript has only the async version, so you write <code>await</code> there. Use <code>sync_api</code> for your pytest tests: it's simpler, and the <code>page</code> fixture uses it.</p>
+<div class="doubt"><h3>Why are there underscores in get_by_placeholder?</h3><p>It's Python's naming style. Names can't contain spaces, so each language joins words in its own way. TypeScript uses camelCase and Python uses snake_case.</p></div>
+<div class="table"><table><thead><tr><th>TypeScript</th><th>Python</th></tr></thead><tbody>
+<tr><td><code>getByPlaceholder</code></td><td><code>get_by_placeholder</code></td></tr>
+<tr><td><code>getByRole</code></td><td><code>get_by_role</code></td></tr>
+<tr><td><code>toHaveText</code></td><td><code>to_have_text</code></td></tr>
+<tr><td><code>toBeVisible</code></td><td><code>to_be_visible</code></td></tr></tbody></table></div>
+<p>Use snake_case for your own functions and variables too. Class names are different: Python uses <code>LoginPage</code>, the same as TypeScript. These rules come from Python's style guide, <strong>PEP 8</strong>.</p>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>9. Interview questions so far</h2>
+<h2>12. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
 <details class="qa"><summary>Can we test without pytest?</summary><p>Yes, in plain Python or with unittest. But with plain Python, the team has to build and maintain its own runner, reporting and setup code. pytest gives us that ready-made.</p></details>
 <details class="qa"><summary>Why use pytest with Playwright?</summary><p>Playwright automates the browser, and pytest manages the test suite. For a single script, I could skip pytest. For a real regression suite, I use both.</p></details>
 <details class="qa"><summary>What is a test runner?</summary><p>It discovers tests, executes them, handles setup and cleanup, and reports results.</p></details>
+<details class="qa"><summary>How does Playwright work?</summary><p>It sends commands from my code to a real browser. Each test gets an isolated browser context, and auto-waiting helps reduce flaky tests.</p></details>
+<details class="qa"><summary>How is Playwright with pytest different from Playwright with TypeScript?</summary><p>The browser API is almost the same. In TypeScript, Playwright Test provides the runner, fixtures, retries and reports. In Python, pytest provides the runner and fixtures, and plugins add the rest.</p></details>
 </section>
 </main>
 </div>
