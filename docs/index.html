@@ -282,8 +282,130 @@ def test_add_todo(page):
 <p>Use snake_case for your own functions and variables too. Class names are different: Python uses <code>LoginPage</code>, the same as TypeScript. These rules come from Python's style guide, <strong>PEP 8</strong>.</p>
 </section>
 
+<section id="finding-tests" data-title="Concept 1: Finding tests">
+<h2>12. Concept 1: How pytest finds tests</h2>
+<p>In TypeScript, you wrap a test in <code>test('name', ...)</code>. In pytest there is no wrapper. <strong>The name makes it a test.</strong></p>
+<div class="table"><table><thead><tr><th>What</th><th>Default rule</th><th>Found</th><th>Not found</th></tr></thead><tbody>
+<tr><td>File</td><td><code>test_*.py</code> or <code>*_test.py</code></td><td><code>test_basic.py</code></td><td><code>basic.py</code></td></tr>
+<tr><td>Function</td><td>Starts with <code>test</code></td><td><code>test_addition</code></td><td><code>check_addition</code></td></tr></tbody></table></div>
+<figure><figcaption>tests/test_basic.py</figcaption><pre class="py" data-file="test_basic.py" data-expect="1 passed"><code>def test_addition():
+    assert 2 + 3 == 5
+
+def check_subtraction():
+    assert 5 - 3 == 100</code></pre></figure>
+<p>Run <code>pytest tests/test_basic.py</code>. Only one test runs, and it passes. pytest ignores <code>check_subtraction</code>, so nobody notices the wrong number. Rename it to <code>test_subtraction</code>, and pytest catches the mistake.</p>
+<p><strong>Why this matters at work:</strong> a wrongly named test never runs, and pytest doesn't warn you. The team thinks a feature is covered when it isn't.</p>
+<div class="doubt"><h3>Why do I see "collected 0 items"?</h3><p><strong>With</strong> <code>file or directory not found</code>: the path or file name is wrong, for example <code>test_basics.py</code> instead of <code>test_basic.py</code>. Press Tab in the terminal to complete file names.</p><p><strong>Without</strong> that error: the file was found, but no function in it matches the naming rule.</p></div>
+</section>
+
+<section id="assert" data-title="Concept 2: assert">
+<h2>13. Concept 2: <code>assert</code></h2>
+<p><code>assert</code> means "this must be true". If it's true, the test continues. If it's false, the test fails and stops there.</p>
+<div class="table"><table><thead><tr><th>Check</th><th>TypeScript</th><th>pytest</th></tr></thead><tbody>
+<tr><td>Equal</td><td><code>expect(a).toBe(5)</code></td><td><code>assert a == 5</code></td></tr>
+<tr><td>Not equal</td><td><code>expect(a).not.toBe(5)</code></td><td><code>assert a != 5</code></td></tr>
+<tr><td>Greater than</td><td><code>expect(a).toBeGreaterThan(5)</code></td><td><code>assert a &gt; 5</code></td></tr>
+<tr><td>Contains</td><td><code>expect(text).toContain('Hi')</code></td><td><code>assert "Hi" in text</code></td></tr>
+<tr><td>Is <code>None</code> / <code>null</code></td><td><code>expect(a).toBeNull()</code></td><td><code>assert a is None</code></td></tr></tbody></table></div>
+<p><strong>Watch out:</strong> <code>=</code> stores a value, and <code>==</code> compares two values.</p>
+<figure><figcaption>tests/test_assert.py</figcaption><pre class="py" data-file="test_assert.py" data-expect="1 passed"><code>def test_user_details():
+    name = "Asha"
+    age = 25
+    skills = ["python", "playwright"]
+
+    assert name == "Asha"
+    assert age &gt; 18
+    assert "python" in skills
+    assert len(skills) == 2</code></pre></figure>
+<div class="doubt"><h3>If two asserts are wrong, does pytest report both?</h3><p>No, only the first. The test stops at the first failed <code>assert</code>. That's why each test should check one behaviour.</p></div>
+</section>
+
+<section id="reading-failures" data-title="Concept 3: Reading failures">
+<h2>14. Concept 3: Reading failures</h2>
+<p>Both of these tests fail <strong>on purpose</strong>:</p>
+<figure><figcaption>tests/test_failure.py</figcaption><pre class="py" data-file="test_failure.py" data-expect="2 failed"><code>def get_total(prices):
+    return sum(prices)
+
+def test_total():
+    prices = [100, 50, 25]
+    total = get_total(prices)
+    assert total == 200
+
+def test_user_email():
+    user = {"name": "Asha"}
+    assert user["email"] == "asha@test.com"</code></pre></figure>
+<p>The first failure looks like this:</p>
+<figure><figcaption>Output</figcaption><pre><code>&gt;       assert total == 200
+        ^^^^^^^^^^^^^^^^^^^
+<span class="f">E       assert 175 == 200</span>
+
+tests/test_failure.py:7: AssertionError</code></pre></figure>
+<div class="table"><table><thead><tr><th>Part</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>&gt;</code></td><td>The line that failed</td></tr>
+<tr><td><code>E</code></td><td>The error: we got <code>175</code> but expected <code>200</code></td></tr>
+<tr><td><code>tests/test_failure.py:7</code></td><td>The file and line number</td></tr>
+<tr><td><code>AssertionError</code></td><td>The type of error</td></tr></tbody></table></div>
+<p><strong>Read it in this order:</strong> the <code>E</code> line, then the <code>&gt;</code> line, then the file and line number.</p>
+<ul><li><code>AssertionError</code>: the code ran, but the result wasn't what you expected.</li><li>Others, such as <code>KeyError</code>: the code broke before the check could finish. The second test gives a <code>KeyError</code> because <code>user</code> has no <code>"email"</code> key.</li></ul>
+<div class="doubt"><h3>Does a failed test always mean the app has a bug?</h3><p>No. The cause could be the app, the test, the test data or the environment. In <code>test_total</code>, 100 + 50 + 25 really is 175, so our expected value is wrong.</p></div>
+<p><strong>Fix them:</strong> change <code>200</code> to <code>175</code>, and add <code>"email": "asha@test.com"</code> to <code>user</code>.</p>
+</section>
+
+<section id="raises" data-title="Concept 4: pytest.raises">
+<h2>15. Concept 4: Testing errors with <code>pytest.raises</code></h2>
+<p>Sometimes an error is the <strong>correct</strong> result. If someone withdraws more money than they have, the app should refuse.</p>
+<figure><figcaption>tests/test_errors.py</figcaption><pre class="py" data-file="test_errors.py" data-expect="3 passed"><code>import pytest
+
+def withdraw(balance, amount):
+    if amount &lt; 0:
+        raise ValueError("Amount cannot be negative")
+    if amount &gt; balance:
+        raise ValueError("Not enough balance")
+    return balance - amount
+
+def test_withdraw_success():
+    assert withdraw(500, 200) == 300
+
+def test_withdraw_too_much():
+    with pytest.raises(ValueError, match="Not enough balance"):
+        withdraw(500, 800)
+
+def test_withdraw_negative_amount():
+    with pytest.raises(ValueError, match="cannot be negative"):
+        withdraw(500, -50)</code></pre></figure>
+<div class="doubt"><h3>What does raises do, and why do we use it?</h3><p>It tells pytest: "I expect this code to give an error. Pass if it does, and fail if it doesn't." Without it, the expected error would make the test fail.</p><p>Think of testing a smoke alarm. You make smoke on purpose, and the test passes only if the alarm rings.</p></div>
+<div class="table"><table><thead><tr><th>Inside the <code>with</code> block</th><th>Test result</th></tr></thead><tbody>
+<tr><td>The expected error, with the right message</td><td>Passes</td></tr>
+<tr><td>No error</td><td>Fails with <code>DID NOT RAISE</code></td></tr>
+<tr><td>A different type of error</td><td>Fails</td></tr></tbody></table></div>
+<ul><li><code>with</code> marks which lines are watched. Only the indented code is watched.</li><li><code>match</code> also checks the error message.</li><li>Put only the line that should fail inside the block. Lines after the error never run.</li></ul>
+<div class="doubt"><h3>What is the difference between raise and raises?</h3><p><code>raise</code> is used in the app code and <strong>creates</strong> the error. <code>pytest.raises</code> is used in the test and <strong>expects</strong> the error.</p></div>
+<div class="doubt"><h3>Do we need raises for UI and API tests?</h3><p>Rarely. It's mainly for unit tests, where the Python function raises the error in your test. In UI and API tests, the app runs somewhere else, so its error arrives as text on a page or as a response.</p></div>
+<div class="table"><table><thead><tr><th>Test type</th><th>How you check bad input</th></tr></thead><tbody>
+<tr><td>Unit</td><td><code>pytest.raises(ValueError)</code></td></tr>
+<tr><td>UI</td><td><code>expect(locator).to_have_text(...)</code></td></tr>
+<tr><td>API</td><td><code>assert response.status == 400</code></td></tr></tbody></table></div>
+<p>An SDET can still use <code>raise</code> in framework helpers, for example to stop with a clear message when someone gives an unknown environment name.</p>
+</section>
+
+<section id="selecting" data-title="Concept 5: Selected tests">
+<h2>16. Concept 5: Running selected tests</h2>
+<div class="table"><table><thead><tr><th>Goal</th><th>pytest</th><th>Playwright (TypeScript)</th></tr></thead><tbody>
+<tr><td>Run everything</td><td><code>pytest</code></td><td><code>npx playwright test</code></td></tr>
+<tr><td>Run one file</td><td><code>pytest tests/test_errors.py</code></td><td><code>npx playwright test login.spec.ts</code></td></tr>
+<tr><td>Run one test</td><td><code>pytest tests/test_errors.py::test_withdraw_success</code></td><td><code>-g "name"</code></td></tr>
+<tr><td>Run by name</td><td><code>pytest -k withdraw</code></td><td><code>--grep withdraw</code></td></tr>
+<tr><td>Stop at the first failure</td><td><code>pytest -x</code></td><td><code>-x</code></td></tr>
+<tr><td>Rerun only failed tests</td><td><code>pytest --lf</code></td><td><code>--last-failed</code></td></tr>
+<tr><td>List tests without running them</td><td><code>pytest --collect-only</code></td><td><code>--list</code></td></tr></tbody></table></div>
+<ul><li><code>::</code> means "this test inside this file".</li><li><code>-k</code> can combine words: <code>pytest -k "withdraw and not success"</code>.</li><li><code>--lf</code> means "last failed". If nothing failed last time, it runs all the tests.</li></ul>
+<div class="doubt"><h3>Does -k withdraw run every test with "withdraw" in its name?</h3><p>Yes, and it also matches file names and class names. Part of a name is enough, and capital letters don't matter. It doesn't look at the code inside the test.</p></div>
+<div class="doubt"><h3>When should I use -k?</h3><p>For quick searches while you work. A name can match by accident: <code>-k pay</code> would also run <code>test_payslip</code>. For fixed groups such as smoke, use markers with <code>-m</code>.</p></div>
+<p><strong>At work:</strong> run everything, fix the failures, run <code>pytest --lf</code> to recheck them, then run everything again to make sure nothing else broke.</p>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>12. Interview questions so far</h2>
+<h2>17. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
@@ -292,6 +414,9 @@ def test_add_todo(page):
 <details class="qa"><summary>What is a test runner?</summary><p>It discovers tests, executes them, handles setup and cleanup, and reports results.</p></details>
 <details class="qa"><summary>How does Playwright work?</summary><p>It sends commands from my code to a real browser. Each test gets an isolated browser context, and auto-waiting helps reduce flaky tests.</p></details>
 <details class="qa"><summary>How is Playwright with pytest different from Playwright with TypeScript?</summary><p>The browser API is almost the same. In TypeScript, Playwright Test provides the runner, fixtures, retries and reports. In Python, pytest provides the runner and fixtures, and plugins add the rest.</p></details>
+<details class="qa"><summary>What do you do when a test fails?</summary><p>I read the error and the failing line first. Then I check whether the cause is the app, the test, the data or the environment before I raise a bug.</p></details>
+<details class="qa"><summary>When do you use pytest.raises?</summary><p>For unit tests and framework helpers, where Python code raises the error directly. I check the error type and message. For UI tests I check the visible message with <code>expect</code>, and for API tests I check the status code and response body.</p></details>
+<details class="qa"><summary>How do you run only some tests?</summary><p>While debugging, I run one test with <code>::</code> or a group with <code>-k</code>. After a fix, I use <code>--lf</code> to recheck the failures, then run the full suite to catch regressions.</p></details>
 </section>
 </main>
 </div>
