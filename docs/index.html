@@ -506,8 +506,126 @@ def test_outside(data):
 <p>Playwright does the same: the browser is shared, but each test gets a new page.</p>
 </section>
 
+<section id="conftest" data-title="Concept 7: conftest.py">
+<h2>19. Concept 7: <code>conftest.py</code></h2>
+<p>A fixture written in one test file works only in that file. Put it in <code>conftest.py</code>, and every test file in that folder and its subfolders can use it.</p>
+<div class="doubt"><h3>Is conftest.py a single fixture?</h3><p>No. It's a file, and it can hold as many fixtures as you want. Think of a shared toolbox: the file is the toolbox, and each fixture is a tool inside it. Each test takes only the tools it needs.</p></div>
+<figure><figcaption>tests/conftest.py</figcaption><pre class="py" data-group="conf" data-file="tests/conftest.py"><code>import pytest
+
+@pytest.fixture(scope="session")
+def token():
+    print("\nlogin")
+    yield "abc123"
+    print("\nlogout")
+
+@pytest.fixture
+def cart():
+    print("\nnew cart")
+    return []</code></pre></figure>
+<figure><figcaption>tests/test_orders.py</figcaption><pre class="py" data-group="conf" data-file="tests/test_orders.py"><code>def test_order_has_token(token):
+    assert token == "abc123"</code></pre></figure>
+<figure><figcaption>tests/test_shopping.py</figcaption><pre class="py" data-group="conf" data-file="tests/test_shopping.py" data-expect="2 passed"><code>def test_cart_starts_empty(token, cart):
+    assert token == "abc123"
+    assert cart == []</code></pre></figure>
+<figure><figcaption>Terminal</figcaption><pre><code>pytest -s tests/test_orders.py tests/test_shopping.py</code></pre></figure>
+<p>You see <code>login</code> only 1 time, even though two files use it. You see <code>new cart</code> 1 time, because only one test asks for <code>cart</code>.</p>
+<h3>Three rules</h3>
+<ol><li><strong>Don't import it.</strong> pytest finds <code>conftest.py</code> by its name.</li>
+<li><strong>The folder matters.</strong> <code>tests/conftest.py</code> works for everything inside <code>tests/</code>. <code>tests/api/conftest.py</code> works only for tests inside <code>tests/api/</code>.</li>
+<li><strong>The closest fixture wins.</strong> If a test file has its own <code>cart</code>, that file uses its own one.</li></ol>
+<div class="doubt"><h3>Why do I get "fixture 'token' not found"?</h3><p>Check the fixture's spelling, the file name and the folder. A common mistake is naming the file <code>confest.py</code> without the "t".</p></div>
+<div class="doubt"><h3>Why do we use -s while running?</h3><p>It shows your <code>print()</code> messages. By default, pytest hides them when tests pass, to keep the results easy to read. The fixtures run in the same way with or without <code>-s</code>.</p><p>If a test fails, pytest shows its captured messages without <code>-s</code>.</p></div>
+<p>To see the order of fixtures without any <code>print</code> lines, use <code>pytest --setup-show</code>.</p>
+<h3>How many times does it run?</h3>
+<p>A fixture in <code>conftest.py</code> is used by 3 files with 10 tests each, and there are no classes:</p>
+<div class="table"><table><thead><tr><th>Scope</th><th>Runs</th></tr></thead><tbody><tr><td><code>function</code></td><td>30 times, once per test</td></tr><tr><td><code>module</code></td><td>3 times, once per file</td></tr><tr><td><code>session</code></td><td>1 time, once per run</td></tr></tbody></table></div>
+</section>
+
+<section id="parametrize" data-title="Concept 8: parametrize">
+<h2>20. Concept 8: <code>parametrize</code></h2>
+<p><code>parametrize</code> runs <strong>one test with many sets of data</strong>, so you don't write the same test again and again.</p>
+<figure><figcaption>tests/test_password.py</figcaption><pre class="py" data-file="test_password.py" data-expect="3 passed"><code>import pytest
+
+def is_valid_password(password):
+    return len(password) &gt;= 8
+
+@pytest.mark.parametrize("password, expected", [
+    ("abc", False),         # 3 characters
+    ("abcdefg", False),     # 7 characters
+    ("abcdefgh", True),     # 8 characters
+])
+def test_password(password, expected):
+    assert is_valid_password(password) == expected</code></pre></figure>
+<div class="table"><table><thead><tr><th>Part</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>"password, expected"</code></td><td>The names of the values</td></tr>
+<tr><td><code>("abc", False)</code></td><td>One set of data, which becomes one test</td></tr>
+<tr><td><code>test_password(password, expected)</code></td><td>Receives the values, using the same names</td></tr></tbody></table></div>
+<p>pytest reports 3 separate tests:</p>
+<figure><figcaption>Output</figcaption><pre><code>test_password[abc-False] <span class="p">PASSED</span>
+test_password[abcdefg-False] <span class="p">PASSED</span>
+test_password[abcdefgh-True] <span class="p">PASSED</span></code></pre></figure>
+<p>For a clearer name, use <code>pytest.param("abcdefg", False, id="7-chars-too-short")</code>.</p>
+<div class="doubt"><h3>Why not use a loop inside the test?</h3><p>A loop stops at the first wrong value. With <code>parametrize</code>, every set runs, and you can see exactly which one failed.</p></div>
+<div class="doubt"><h3>Why choose 7 and 8 characters?</h3><p>They're on each side of the limit, where bugs often hide. This is called boundary value testing.</p></div>
+<div class="table"><table><thead><tr><th>Use</th><th>When</th></tr></thead><tbody>
+<tr><td>Fixture</td><td>You need setup, such as a login or a cart</td></tr>
+<tr><td><code>parametrize</code></td><td>You need the same test with different data</td></tr></tbody></table></div>
+<p>You can use both in the same test.</p>
+</section>
+
+<section id="markers" data-title="Concept 9: Markers">
+<h2>21. Concept 9: Markers</h2>
+<p>A <strong>marker is a label you put on a test</strong>, so you can run a group of tests. It works like <code>@smoke</code> tags with <code>--grep</code> in Playwright.</p>
+<p><strong>Step 1:</strong> register your markers.</p>
+<figure><figcaption>pytest.ini</figcaption><pre data-group="mark" data-file="pytest.ini"><code>[pytest]
+testpaths = tests
+addopts = -v
+markers =
+    smoke: quick checks of the most important features
+    regression: full checks before a release</code></pre></figure>
+<p><strong>Step 2:</strong> label your tests. A test can have more than one marker.</p>
+<figure><figcaption>tests/test_markers.py</figcaption><pre class="py" data-group="mark" data-file="tests/test_markers.py" data-expect="3 passed, 1 skipped, 1 xfailed"><code>import pytest
+
+@pytest.mark.smoke
+def test_login():
+    assert True
+
+@pytest.mark.regression
+def test_update_profile():
+    assert True
+
+@pytest.mark.smoke
+@pytest.mark.regression
+def test_payment():
+    assert True
+
+@pytest.mark.skip(reason="feature not ready")
+def test_wallet():
+    assert False
+
+@pytest.mark.xfail(reason="known rounding bug")
+def test_rounding():
+    assert round(2.5) == 3</code></pre></figure>
+<p>The whole file gives <strong>3 passed, 1 skipped, 1 xfailed</strong>.</p>
+<p><strong>Step 3:</strong> run a group.</p>
+<div class="table"><table><thead><tr><th>Command</th><th>Runs</th></tr></thead><tbody>
+<tr><td><code>pytest -m smoke</code></td><td>Only smoke tests (2 in this file)</td></tr>
+<tr><td><code>pytest -m "smoke and regression"</code></td><td>Tests with both labels</td></tr>
+<tr><td><code>pytest -m "not regression"</code></td><td>Everything except regression tests</td></tr></tbody></table></div>
+<h3>Built-in markers</h3>
+<p>You don't need to register these:</p>
+<div class="table"><table><thead><tr><th>Marker</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>skip</code></td><td>Doesn't run the test, for example when a feature isn't ready</td></tr>
+<tr><td><code>skipif</code></td><td>Skips only if a condition is true</td></tr>
+<tr><td><code>xfail</code></td><td>Runs the test and expects it to fail, for example because of a known bug</td></tr>
+<tr><td><code>parametrize</code></td><td>Runs the test with many data sets</td></tr></tbody></table></div>
+<p>If an <code>xfail</code> test passes, pytest shows <code>XPASS</code>. The bug may be fixed, so check it and remove the marker.</p>
+<div class="doubt"><h3>What if I don't register a marker?</h3><p>The tests still run, but pytest shows <code>PytestUnknownMarkWarning</code>. With <code>--strict-markers</code>, it gives an error instead, which catches spelling mistakes such as <code>smok</code>.</p></div>
+<div class="doubt"><h3>Should I use -m or -k?</h3><p><code>-m</code> uses labels you chose on purpose, and <code>-k</code> searches names. Use <code>-m</code> for fixed groups, especially in CI.</p></div>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>19. Interview questions so far</h2>
+<h2>22. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
@@ -522,6 +640,9 @@ def test_outside(data):
 <details class="qa"><summary>What is a fixture?</summary><p>A fixture provides setup and cleanup for tests. A test requests it by parameter name. Code before <code>yield</code> is setup, and code after it is cleanup, which runs even if the test fails.</p></details>
 <details class="qa"><summary>How do you choose a fixture scope?</summary><p>I start with function scope, because it keeps tests independent. I use a wider scope only when setup is slow and the object is safe to share, such as a browser or a login token.</p></details>
 <details class="qa"><summary>What happens to a session fixture when tests run in parallel?</summary><p>With <code>pytest-xdist</code>, each worker is a separate process with its own session. With 4 workers, the fixture can run up to 4 times, not once.</p></details>
+<details class="qa"><summary>What is conftest.py?</summary><p>It's a file for sharing fixtures and pytest hooks (functions that change how pytest behaves) across test files. pytest loads it automatically, and its fixtures are available to tests in that folder and its subfolders.</p></details>
+<details class="qa"><summary>Why use parametrize?</summary><p>I use it for data-driven tests. Each data set runs and is reported as a separate test, so one failure doesn't hide the others. I often use it for boundary values.</p></details>
+<details class="qa"><summary>How do you use markers?</summary><p>I use them to group tests, such as smoke for every pull request and regression for nightly runs. I register them in <code>pytest.ini</code> and use <code>--strict-markers</code>, so a misspelled marker gives an error. For known bugs, I use <code>xfail</code> with a reason and a ticket number.</p></details>
 </section>
 </main>
 </div>
