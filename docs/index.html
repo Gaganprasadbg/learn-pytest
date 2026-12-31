@@ -404,8 +404,110 @@ def test_withdraw_negative_amount():
 <p><strong>At work:</strong> run everything, fix the failures, run <code>pytest --lf</code> to recheck them, then run everything again to make sure nothing else broke.</p>
 </section>
 
+<section id="fixtures" data-title="Concept 6: Fixtures">
+<h2>17. Concept 6: Fixtures</h2>
+<p>A <strong>fixture</strong> is a function that prepares something your test needs, and can clean it up afterwards. Think of a restaurant: the table is set before you eat and cleared after you leave. Eating is the test.</p>
+<p>Without a fixture, you repeat the same setup in every test. If the setup changes, you have to edit every test.</p>
+<figure><figcaption>tests/test_fixture.py</figcaption><pre class="py" data-file="test_fixture.py" data-expect="3 passed"><code>import pytest
+
+@pytest.fixture
+def user():
+    print("\ncreate user")                    # setup
+    yield {"name": "Asha", "balance": 500}    # give this to the test
+    print("\ndelete user")                    # cleanup
+
+def test_user_name(user):
+    assert user["name"] == "Asha"
+
+def test_user_balance(user):
+    user["balance"] = user["balance"] - 200
+    assert user["balance"] == 300
+
+def test_balance_again(user):
+    assert user["balance"] == 500</code></pre></figure>
+<div class="table"><table><thead><tr><th>Code</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>@pytest.fixture</code></td><td>Marks this function as a fixture</td></tr>
+<tr><td><code>yield</code></td><td>Gives the value to the test, then waits for it to finish</td></tr>
+<tr><td><code>test_user_name(user)</code></td><td>"I need the <code>user</code> fixture"</td></tr></tbody></table></div>
+<p>You never call <code>user()</code> yourself. pytest sees the parameter name, finds the fixture with the same name, and runs it for you. Use <code>pytest -s</code> to see the <code>print</code> messages.</p>
+<div class="table"><table><thead><tr><th>Playwright (TypeScript)</th><th>pytest</th></tr></thead><tbody>
+<tr><td><code>beforeEach</code></td><td>Code before <code>yield</code></td></tr>
+<tr><td><code>afterEach</code></td><td>Code after <code>yield</code></td></tr>
+<tr><td><code>{ page }</code> in the test</td><td><code>user</code> as a parameter</td></tr></tbody></table></div>
+<p>One difference: <code>beforeEach</code> runs for every test in its file or group. A normal fixture runs only for tests that ask for it. If you don't need cleanup, use <code>return</code> instead of <code>yield</code>.</p>
+<div class="doubt"><h3>One test spends 200. Why is the balance 500 again in the next test?</h3><p>By default, pytest runs the fixture again for every test, so each test gets a new user. Here, "create user" appears 3 times for 3 tests.</p><p>It's like a hotel room that is cleaned and reset for each guest. This keeps tests independent.</p></div>
+<div class="doubt"><h3>What data types can yield give? Only JSON, strings or lists?</h3><p>Anything in Python: text, numbers, lists, dictionaries, objects such as <code>LoginPage(page)</code>, or a database connection. A plain <code>yield</code> gives nothing and is used only for setup and cleanup.</p><p><code>{"name": "Asha"}</code> looks like JSON, but in Python it's a dictionary. JSON is text used to send data between systems.</p></div>
+<div class="doubt"><h3>Does cleanup run if the test fails?</h3><p>Yes. The code after <code>yield</code> still runs when the test fails.</p></div>
+</section>
+
+<section id="scope" data-title="Fixture scope">
+<h2>18. Concept 6, part 2: Fixture scope</h2>
+<p><strong>Scope decides how often a fixture is created.</strong> All scopes work the same way. Only the point where cleanup runs is different.</p>
+<div class="table"><table><thead><tr><th>Scope</th><th>Created once for</th><th>Cleaned up when</th></tr></thead><tbody>
+<tr><td><code>function</code> (default)</td><td>Each test</td><td>That test ends</td></tr>
+<tr><td><code>class</code></td><td>Each test class</td><td>That class's tests end</td></tr>
+<tr><td><code>module</code></td><td>Each file</td><td>That file's tests end</td></tr>
+<tr><td><code>session</code></td><td>The whole test run</td><td>The whole run ends</td></tr></tbody></table></div>
+<p>There's also <code>package</code>, for a folder of tests, but it's rarely used.</p>
+<div class="doubt"><h3>Why not always use the default?</h3><p>Speed. If logging in takes 3 seconds and 100 tests need it, <code>function</code> scope spends about 300 seconds on login. <code>session</code> scope spends about 3.</p><p>The risk is that tests share the same object, so one test can break another.</p></div>
+<h3>Session scope</h3>
+<figure><figcaption>tests/test_scope.py</figcaption><pre class="py" data-file="test_scope.py" data-expect="2 passed"><code>import pytest
+
+@pytest.fixture(scope="session")
+def token():
+    print("\nlogin")
+    yield "abc123"
+    print("\nlogout")
+
+@pytest.fixture
+def cart():
+    print("\nnew cart")
+    return []
+
+def test_add_book(token, cart):
+    cart.append("book")
+    assert token == "abc123"
+    assert len(cart) == 1
+
+def test_add_pen(token, cart):
+    cart.append("pen")
+    assert len(cart) == 1</code></pre></figure>
+<p>You see <code>login</code> 1 time, <code>new cart</code> 2 times and <code>logout</code> 1 time.</p>
+<div class="doubt"><h3>How does session scope work?</h3><p>A session is one full run of the <code>pytest</code> command, from start to finish. pytest creates the fixture once, remembers the value, and gives the same value to every test that asks for it.</p><p>Think of an office ID card. You collect it once in the morning, use it at every door, and return it when you leave.</p></div>
+<ul><li>It's created only when the first test asks for it.</li><li>It lasts for one run. Run <code>pytest</code> again, and it's created again.</li><li>Every test gets the same object. If <code>cart</code> had session scope, <code>test_add_pen</code> would fail, because the cart would already contain the book.</li></ul>
+<h3>Module and class scope</h3>
+<p>A <strong>module</strong> is simply one <code>.py</code> file. A <strong>test class</strong> groups related tests, like <code>test.describe()</code> in Playwright. Its name starts with <code>Test</code>, and each test inside it takes <code>self</code> first. You don't pass <code>self</code> yourself.</p>
+<figure><figcaption>tests/test_scope_types.py</figcaption><pre class="py" data-file="test_scope_types.py" data-expect="3 passed"><code>import pytest
+
+@pytest.fixture(scope="module")
+def data():
+    print("\nSETUP")
+    yield "ready"
+    print("\nCLEANUP")
+
+class TestCart:
+    def test_add(self, data):
+        assert data == "ready"
+
+    def test_remove(self, data):
+        assert data == "ready"
+
+def test_outside(data):
+    assert data == "ready"</code></pre></figure>
+<p>Run it with <code>-s</code>, then change only the scope and run it again:</p>
+<div class="table"><table><thead><tr><th>Scope</th><th>SETUP appears</th><th>Why</th></tr></thead><tbody>
+<tr><td><code>module</code></td><td>1 time</td><td>All 3 tests are in one file</td></tr>
+<tr><td><code>class</code></td><td>2 times</td><td>Once for <code>TestCart</code>, and once for <code>test_outside</code></td></tr>
+<tr><td><code>function</code></td><td>3 times</td><td>Once for each test</td></tr></tbody></table></div>
+<h3>Which scope should I choose?</h3>
+<div class="table"><table><thead><tr><th>Situation</th><th>Scope</th></tr></thead><tbody>
+<tr><td>Tests change it (cart, user data)</td><td><code>function</code></td></tr>
+<tr><td>Slow to create, and tests only read it (token, config)</td><td><code>session</code></td></tr></tbody></table></div>
+<p>Playwright does the same: the browser is shared, but each test gets a new page.</p>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>17. Interview questions so far</h2>
+<h2>19. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
@@ -417,6 +519,9 @@ def test_withdraw_negative_amount():
 <details class="qa"><summary>What do you do when a test fails?</summary><p>I read the error and the failing line first. Then I check whether the cause is the app, the test, the data or the environment before I raise a bug.</p></details>
 <details class="qa"><summary>When do you use pytest.raises?</summary><p>For unit tests and framework helpers, where Python code raises the error directly. I check the error type and message. For UI tests I check the visible message with <code>expect</code>, and for API tests I check the status code and response body.</p></details>
 <details class="qa"><summary>How do you run only some tests?</summary><p>While debugging, I run one test with <code>::</code> or a group with <code>-k</code>. After a fix, I use <code>--lf</code> to recheck the failures, then run the full suite to catch regressions.</p></details>
+<details class="qa"><summary>What is a fixture?</summary><p>A fixture provides setup and cleanup for tests. A test requests it by parameter name. Code before <code>yield</code> is setup, and code after it is cleanup, which runs even if the test fails.</p></details>
+<details class="qa"><summary>How do you choose a fixture scope?</summary><p>I start with function scope, because it keeps tests independent. I use a wider scope only when setup is slow and the object is safe to share, such as a browser or a login token.</p></details>
+<details class="qa"><summary>What happens to a session fixture when tests run in parallel?</summary><p>With <code>pytest-xdist</code>, each worker is a separate process with its own session. With 4 workers, the fixture can run up to 4 times, not once.</p></details>
 </section>
 </main>
 </div>
