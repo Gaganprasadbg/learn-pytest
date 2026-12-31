@@ -624,8 +624,59 @@ def test_rounding():
 <div class="doubt"><h3>Should I use -m or -k?</h3><p><code>-m</code> uses labels you chose on purpose, and <code>-k</code> searches names. Use <code>-m</code> for fixed groups, especially in CI.</p></div>
 </section>
 
+<section id="workers" data-title="Separate account per worker">
+<h2>22. A separate account for each parallel worker</h2>
+<p>With <code>pytest-xdist</code>, <code>pytest -n 2</code> starts 2 <strong>workers</strong>. Each one is a separate process that runs some of the tests at the same time.</p>
+<div class="doubt"><h3>Why does each worker need its own account?</h3><p>If two workers use the same account, one test can empty the cart while another is checking it. The tests then fail at random.</p><p>Think of two people sharing one shopping basket. Give each person their own, and the problem goes away.</p></div>
+<div class="doubt"><h3>How does a test know which worker it's on?</h3><p>The plugin provides a fixture called <code>worker_id</code>. Its value is <code>gw0</code> for the first worker, <code>gw1</code> for the second, and so on. Without <code>-n</code>, it's <code>master</code>.</p></div>
+<figure><figcaption>Terminal</figcaption><pre><code>pip install pytest-xdist pytest-playwright
+playwright install chromium</code></pre></figure>
+<p>This example uses Sauce Demo, a public practice shop with ready-made accounts.</p>
+<figure><figcaption>tests/conftest.py</figcaption><pre class="py" data-group="par" data-file="tests/conftest.py"><code>import pytest
+
+ACCOUNTS = {
+    "master": "standard_user",    # normal run, without -n
+    "gw0": "standard_user",       # worker 1
+    "gw1": "visual_user",         # worker 2
+}
+
+@pytest.fixture(scope="session")
+def account(worker_id):
+    return ACCOUNTS[worker_id]
+
+@pytest.fixture(scope="session")
+def login_state(browser, account, tmp_path_factory):
+    path = tmp_path_factory.mktemp("auth") / "state.json"
+    context = browser.new_context()
+    page = context.new_page()
+    page.goto("https://www.saucedemo.com")
+    page.get_by_placeholder("Username").fill(account)
+    page.get_by_placeholder("Password").fill("secret_sauce")
+    page.get_by_role("button", name="Login").click()
+    page.wait_for_url("**/inventory.html")
+    context.storage_state(path=path)      # save the login
+    context.close()
+    return path
+
+@pytest.fixture(scope="session")
+def browser_context_args(browser_context_args, login_state):
+    return {**browser_context_args, "storage_state": login_state}</code></pre></figure>
+<figure><figcaption>tests/test_shop.py</figcaption><pre class="py" data-group="par" data-file="tests/test_shop.py" data-expect="2 passed"><code>from playwright.sync_api import expect
+
+def test_products_page(page):
+    page.goto("https://www.saucedemo.com/inventory.html")
+    expect(page.get_by_text("Products")).to_be_visible()
+
+def test_cart_page(page):
+    page.goto("https://www.saucedemo.com/cart.html")
+    expect(page.get_by_text("Your Cart")).to_be_visible()</code></pre></figure>
+<p>Run it with <code>pytest -n 2</code>. Neither test logs in, but both open pages that need a login.</p>
+<ol><li><code>account</code> picks the account for this worker.</li><li><code>login_state</code> logs in once per worker and saves the login to a file.</li><li><code>browser_context_args</code> tells the <code>pytest-playwright</code> plugin to start every test's context with that saved login.</li></ol>
+<ul><li>You need at least as many accounts as workers. With <code>-n 4</code>, add <code>gw2</code> and <code>gw3</code>.</li><li>Tests on the same worker still share its account, so each test should clean up what it changes.</li><li>The password here is public. In a real project, read passwords from environment variables or CI secrets.</li></ul>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>22. Interview questions so far</h2>
+<h2>23. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
@@ -643,6 +694,25 @@ def test_rounding():
 <details class="qa"><summary>What is conftest.py?</summary><p>It's a file for sharing fixtures and pytest hooks (functions that change how pytest behaves) across test files. pytest loads it automatically, and its fixtures are available to tests in that folder and its subfolders.</p></details>
 <details class="qa"><summary>Why use parametrize?</summary><p>I use it for data-driven tests. Each data set runs and is reported as a separate test, so one failure doesn't hide the others. I often use it for boundary values.</p></details>
 <details class="qa"><summary>How do you use markers?</summary><p>I use them to group tests, such as smoke for every pull request and regression for nightly runs. I register them in <code>pytest.ini</code> and use <code>--strict-markers</code>, so a misspelled marker gives an error. For known bugs, I use <code>xfail</code> with a reason and a ticket number.</p></details>
+<h3>Mock interview: concepts 1 to 9</h3>
+<details class="qa"><summary>Your suite logs in before each of 200 tests and is very slow. What would you change, and what is the risk?</summary><p>I'd log in once in a session-scoped fixture, save the storage state, and give each test a new context with that state. The risk is shared state: the login can expire, or tests using the same account can affect each other.</p></details>
+<details class="qa"><summary>How do you give each parallel worker its own account?</summary><p>I use the <code>worker_id</code> fixture from <code>pytest-xdist</code> in a session-scoped fixture that picks an account for that worker. Each worker logs in once and saves its own storage state. I need at least as many accounts as workers.</p></details>
+<details class="qa"><summary>A test passes alone but fails in the full suite. What could be the reason?</summary><p>Probably shared state, such as a wide-scope fixture or data changed by another test. I'd run smaller groups to find which test causes it, then isolate the data or use function scope.</p></details>
+<details class="qa"><summary>What is the difference between skip and xfail?</summary><p><code>skip</code> doesn't run the test. <code>xfail</code> runs it and expects it to fail, usually because of a known bug. If it passes, pytest reports <code>XPASS</code>.</p></details>
+<details class="qa"><summary>Coding: write a parametrized test for can_vote(age)</summary>
+<figure><figcaption>tests/test_vote.py</figcaption><pre class="py" data-file="test_vote.py" data-expect="3 passed"><code>import pytest
+
+def can_vote(age):
+    return age &gt;= 18
+
+@pytest.mark.parametrize("age, expected", [
+    (17, False),
+    (18, True),
+    (19, True),
+])
+def test_can_vote(age, expected):
+    assert can_vote(age) == expected</code></pre></figure>
+<p><strong>Common mistakes:</strong> the test name doesn't start with <code>test</code>, there's no <code>assert</code>, the app function and the test are mixed together, or only one age is tested. Use 17, 18 and 19 because they're around the limit.</p></details>
 </section>
 </main>
 </div>
