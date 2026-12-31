@@ -675,8 +675,103 @@ def test_cart_page(page):
 <ul><li>You need at least as many accounts as workers. With <code>-n 4</code>, add <code>gw2</code> and <code>gw3</code>.</li><li>Tests on the same worker still share its account, so each test should clean up what it changes.</li><li>The password here is public. In a real project, read passwords from environment variables or CI secrets.</li></ul>
 </section>
 
+<section id="pom" data-title="POM framework">
+<h2>23. A POM framework with Playwright and pytest</h2>
+<p><strong>POM</strong> means Page Object Model. Each page of the app gets its own class, which holds its locators and actions. If the Login button changes, you fix <strong>one file</strong>, not 50 tests.</p>
+<figure><figcaption>Project structure</figcaption><pre><code>pages/                     how each page works
+├── login_page.py
+└── products_page.py
+tests/ui/
+├── conftest.py            creates the page objects
+└── test_login_page.py     what we check
+pytest.ini                 settings</code></pre></figure>
+<h3>Settings</h3>
+<p>Install the plugin with <code>pip install pytest-playwright</code>, then <code>playwright install chromium</code>. The <code>pythonpath</code> line lets tests import from <code>pages/</code>.</p>
+<figure><figcaption>pytest.ini</figcaption><pre data-group="pom" data-file="pytest.ini"><code>[pytest]
+testpaths = tests
+pythonpath = .
+addopts = -v
+markers =
+    smoke: quick checks</code></pre></figure>
+<h3>Part 1: page objects</h3>
+<figure><figcaption>pages/login_page.py</figcaption><pre class="py" data-group="pom" data-file="pages/login_page.py"><code>class LoginPage:
+    URL = "https://www.saucedemo.com"
+
+    def __init__(self, page):
+        self.page = page
+        # Locators: where things are on the page
+        self.username = page.get_by_placeholder("Username")
+        self.password = page.get_by_placeholder("Password")
+        self.login_button = page.get_by_role("button", name="Login")
+        self.error_message = page.locator("[data-test='error']")
+
+    # Actions: what a user can do on the page
+    def open(self):
+        self.page.goto(self.URL)
+
+    def login(self, username, password):
+        self.username.fill(username)
+        self.password.fill(password)
+        self.login_button.click()</code></pre></figure>
+<p><code>__init__</code> is Python's <code>constructor</code>, and <code>self</code> is like <code>this</code> in TypeScript.</p>
+<figure><figcaption>pages/products_page.py</figcaption><pre class="py" data-group="pom" data-file="pages/products_page.py"><code>class ProductsPage:
+    def __init__(self, page):
+        self.page = page
+        self.title = page.locator("[data-test='title']")</code></pre></figure>
+<h3>Part 2: fixtures</h3>
+<figure><figcaption>tests/ui/conftest.py</figcaption><pre class="py" data-group="pom" data-file="tests/ui/conftest.py"><code>import pytest
+
+from pages.login_page import LoginPage
+from pages.products_page import ProductsPage
+
+
+@pytest.fixture
+def login_page(page):
+    login_page = LoginPage(page)
+    login_page.open()
+    return login_page
+
+
+@pytest.fixture
+def products_page(page):
+    return ProductsPage(page)</code></pre></figure>
+<h3>Part 3: tests</h3>
+<figure><figcaption>tests/ui/test_login_page.py</figcaption><pre class="py" data-group="pom" data-file="tests/ui/test_login_page.py" data-expect="5 passed"><code>import pytest
+from playwright.sync_api import expect
+
+
+@pytest.mark.smoke
+def test_valid_login(login_page, products_page):
+    login_page.login("standard_user", "secret_sauce")
+    expect(products_page.title).to_have_text("Products")
+
+
+@pytest.mark.parametrize("username, password, message", [
+    pytest.param("standard_user", "wrong", "do not match", id="wrong-password"),
+    pytest.param("locked_out_user", "secret_sauce", "locked out", id="locked-user"),
+    pytest.param("", "secret_sauce", "Username is required", id="no-username"),
+    pytest.param("standard_user", "", "Password is required", id="no-password"),
+])
+def test_invalid_login(login_page, username, password, message):
+    login_page.login(username, password)
+    expect(login_page.error_message).to_contain_text(message)</code></pre></figure>
+<p>To watch it run, use <code>pytest tests/ui --headed --slowmo 500</code>. The site is Sauce Demo, a public practice shop, so its password is safe to have in the code.</p>
+<h3>What happens when a test runs</h3>
+<ol><li>The test asks for <code>login_page</code>, and pytest finds it in <code>conftest.py</code>.</li>
+<li><code>login_page</code> needs <code>page</code>, so the Playwright plugin opens a new tab first.</li>
+<li><code>login_page</code> creates the page object and opens the site.</li>
+<li><code>products_page</code> gets the <strong>same tab</strong>, because pytest creates <code>page</code> only once in each test.</li>
+<li>The test runs, and the plugin closes the tab.</li></ol>
+<div class="doubt"><h3>Do Playwright fixtures work with pytest fixtures?</h3><p>Yes. <code>page</code> is itself a pytest fixture, so your own fixtures can use it. One rule: a fixture can't use another one with a shorter life. If a <code>session</code> fixture asks for <code>page</code>, you get a <code>ScopeMismatch</code> error. Use <code>browser</code> instead.</p></div>
+<div class="doubt"><h3>In which file is page imported?</h3><p>In none of them. <code>page</code> is a fixture from the <code>pytest-playwright</code> plugin, and pytest finds fixtures by name. Import functions and classes, but ask for fixtures as parameters.</p><p>To see where each fixture comes from, run <code>pytest --fixtures tests/ui</code>.</p></div>
+<div class="doubt"><h3>What does page store?</h3><p>A Playwright Page object, which represents one browser tab. Think of it as a remote control for the tab. <code>self.page = page</code> remembers the tab, so the other methods can use it.</p></div>
+<div class="doubt"><h3>What does login_page.open() do?</h3><p>It opens the login page. It's our own method, not a Playwright one, and it calls <code>page.goto()</code> with the URL. Keeping the URL in the class means you change it in one place.</p></div>
+<div class="doubt"><h3>Why doesn't the products_page fixture open a URL?</h3><p>The user reaches that page by logging in. The fixture only prepares the locators.</p></div>
+<div class="doubt"><h3>Why have a second conftest.py in tests/ui?</h3><p>Its fixtures are only for tests inside <code>tests/ui/</code>. UI tests can still use the fixtures from <code>tests/conftest.py</code>.</p></div>
+</section>
+
 <section id="interview" data-title="Interview questions so far">
-<h2>23. Interview questions so far</h2>
+<h2>24. Interview questions so far</h2>
 <p>Answer aloud first, then open the answer.</p>
 <details class="qa"><summary>Why use a virtual environment?</summary><p>It gives each project its own package versions, so projects don't break each other and teammates can install the same packages.</p></details>
 <details class="qa"><summary>What does pytest do that Playwright doesn't?</summary><p>pytest finds and runs tests, manages setup and cleanup through fixtures, runs tests with multiple data sets, and reports results. Playwright's Python library controls the browser. We use them together.</p></details>
@@ -713,6 +808,9 @@ def can_vote(age):
 def test_can_vote(age, expected):
     assert can_vote(age) == expected</code></pre></figure>
 <p><strong>Common mistakes:</strong> the test name doesn't start with <code>test</code>, there's no <code>assert</code>, the app function and the test are mixed together, or only one age is tested. Use 17, 18 and 19 because they're around the limit.</p></details>
+<h3>POM and Playwright fixtures</h3>
+<details class="qa"><summary>How do you structure a Playwright and pytest framework?</summary><p>I keep locators and actions in page objects, create them with fixtures in <code>conftest.py</code>, and keep the assertions in the tests. When the UI changes, I update one class.</p></details>
+<details class="qa"><summary>Can your own fixtures use Playwright's fixtures?</summary><p>Yes. <code>pytest-playwright</code> provides <code>page</code>, <code>context</code> and <code>browser</code> as pytest fixtures, and I build my own on top of them. A wider-scoped fixture can't request a narrower one, so a session fixture uses <code>browser</code>, not <code>page</code>.</p></details>
 </section>
 </main>
 </div>
